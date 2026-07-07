@@ -8,10 +8,12 @@
 </head>
 <body>
 
-    <!-- KHUNG ĐIỆN THOẠI IPHONE MOCKUP -->
     <div id="phone-container">
         
-        <!-- Thanh trạng thái iOS -->
+        <div id="unlock-overlay">
+            <div class="unlock-text">Chạm để mở khoá</div>
+        </div>
+
         <div class="status-bar">
             <span id="status-time">00:00</span>
             <div class="dynamic-island"></div>
@@ -21,14 +23,12 @@
             </div>
         </div>
 
-        <!-- 1. MÀN HÌNH KHÓA (LOCK SCREEN) -->
         <div id="lock-screen" class="screen active">
             <div class="lock-clock">
                 <div class="date">Thứ Ba, 7 tháng 7</div>
                 <div id="lock-time" class="time">00:00</div>
             </div>
 
-            <!-- Thông báo iOS tràn vào -->
             <div id="ios-notification" class="hidden">
                 <div class="notif-header">
                     <img id="notif-avatar" src="img/avatar.png" alt="Avatar">
@@ -39,7 +39,6 @@
             </div>
         </div>
 
-        <!-- 2. MÀN HÌNH NHẮN TIN (MESSAGES SCREEN) -->
         <div id="messages-screen" class="screen hidden">
             <div class="messages-header">
                 <button class="back-btn">◀ Sửa</button>
@@ -50,27 +49,21 @@
             </div>
             
             <div id="chat-body" class="chat-body">
-                <!-- Tin nhắn được load tự động bằng JS -->
-            </div>
+                </div>
 
             <div class="chat-input-area">
                 <div class="chat-input-mock">iMessage</div>
             </div>
         </div>
 
-        <!-- 3. MÀN HÌNH GAMEPLAY PUZZLE -->
         <div id="puzzle-screen" class="screen hidden">
-            <!-- Khay chứa mảnh ghép tự do trôi nổi bên ngoài -->
             <div id="extra-pieces-container"></div>
 
-            <!-- Khối 3D lật mặt khi chiến thắng -->
             <div id="card-3d-wrapper">
                 <div id="card-3d-inner">
-                    <!-- Mặt trước: Lưới xếp hình -->
                     <div class="card-face face-front">
                         <div id="puzzle-grid"></div>
                     </div>
-                    <!-- Mặt sau: Bức thư tình ẩn giấu -->
                     <div class="card-face face-back">
                         <div class="letter-box">
                             <h1 id="letter-title">Gửi Anh,</h1>
@@ -81,13 +74,11 @@
                 </div>
             </div>
 
-            <!-- Hiệu ứng pháo hoa khi thắng cuộc -->
             <canvas id="fx-canvas"></canvas>
         </div>
 
     </div>
 
-    <!-- LOGIC XỬ LÝ TOÀN BỘ GAME -->
     <script>
         // --- CONFIGURATION ---
         const CONFIG = {
@@ -136,7 +127,25 @@
             setupAudioFiles();
             bindGlobalEvents();
             initResponsiveScale();
-            setTimeout(showNotification, CONFIG.lockScreen.notificationDelay);
+            
+            // Xử lý lớp phủ "Chạm để mở khoá"
+            const unlockOverlay = document.getElementById('unlock-overlay');
+            if (unlockOverlay) {
+                unlockOverlay.addEventListener('click', () => {
+                    // Ẩn lớp phủ
+                    unlockOverlay.classList.add('hidden');
+                    
+                    // Kích hoạt AudioContext ngay khi người dùng tương tác để cho phép phát nhạc
+                    if (STATE.audioCtx && STATE.audioCtx.state === 'suspended') {
+                        STATE.audioCtx.resume();
+                    }
+                    
+                    // Bắt đầu đếm ngược để hiển thị thông báo tin nhắn
+                    setTimeout(showNotification, CONFIG.lockScreen.notificationDelay);
+                });
+            } else {
+                setTimeout(showNotification, CONFIG.lockScreen.notificationDelay);
+            }
         });
 
         function initResponsiveScale() {
@@ -191,33 +200,33 @@
         }
 
         function setupAudioFiles() {
-    try {
-        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-        if (AudioContextClass) {
-            STATE.audioCtx = new AudioContextClass();
+            try {
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                if (AudioContextClass) {
+                    STATE.audioCtx = new AudioContextClass();
+                }
+            } catch (e) {
+                console.log("Web Audio Context không hỗ trợ.");
+            }
+
+            STATE.sounds.notify = new Audio('audio/notify.mp3');
+            STATE.sounds.bgMusic = new Audio('audio/123.mp3');
+            STATE.sounds.bgMusic.loop = true;
+
+            // --- THÊM 2 DÒNG NÀY ĐỂ GIẢM 50% ÂM LƯỢNG ---
+            STATE.sounds.notify.volume = 0.5;
+            STATE.sounds.bgMusic.volume = 0.5;
+
+            const unlockAudio = () => {
+                if (STATE.audioCtx && STATE.audioCtx.state === 'suspended') {
+                    STATE.audioCtx.resume();
+                }
+                document.removeEventListener('click', unlockAudio);
+                document.removeEventListener('touchstart', unlockAudio);
+            };
+            document.addEventListener('click', unlockAudio);
+            document.addEventListener('touchstart', unlockAudio);
         }
-    } catch (e) {
-        console.log("Web Audio Context không hỗ trợ.");
-    }
-
-    STATE.sounds.notify = new Audio('audio/notify.mp3');
-    STATE.sounds.bgMusic = new Audio('audio/123.mp3');
-    STATE.sounds.bgMusic.loop = true;
-
-    // --- THÊM 2 DÒNG NÀY ĐỂ GIẢM 50% ÂM LƯỢNG ---
-    STATE.sounds.notify.volume = 0.5;
-    STATE.sounds.bgMusic.volume = 0.5;
-
-    const unlockAudio = () => {
-        if (STATE.audioCtx && STATE.audioCtx.state === 'suspended') {
-            STATE.audioCtx.resume();
-        }
-        document.removeEventListener('click', unlockAudio);
-        document.removeEventListener('touchstart', unlockAudio);
-    };
-    document.addEventListener('click', unlockAudio);
-    document.addEventListener('touchstart', unlockAudio);
-}
 
         function playSound(key) {
             try {
