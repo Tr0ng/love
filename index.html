@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Dự án iPhone Love Puzzle</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <!-- KHUNG ĐIỆN THOẠI IPHONE MOCKUP -->
+    <div id="phone-container">
+        
+        <!-- Thanh trạng thái iOS -->
+        <div class="status-bar">
+            <span id="status-time">00:00</span>
+            <div class="dynamic-island"></div>
+            <div class="status-icons">
+                <span>📶</span>
+                <span>🔋</span>
+            </div>
+        </div>
+
+        <!-- 1. MÀN HÌNH KHÓA (LOCK SCREEN) -->
+        <div id="lock-screen" class="screen active">
+            <div class="lock-clock">
+                <div class="date">Thứ Ba, 7 tháng 7</div>
+                <div id="lock-time" class="time">00:00</div>
+            </div>
+
+            <!-- Thông báo iOS tràn vào -->
+            <div id="ios-notification" class="hidden">
+                <div class="notif-header">
+                    <img id="notif-avatar" src="img/avatar.png" alt="Avatar">
+                    <span id="notif-sender">Người Ấy</span>
+                    <span class="notif-time">bây giờ</span>
+                </div>
+                <div id="notif-body" class="notif-body">Em có điều muốn nói...</div>
+            </div>
+        </div>
+
+        <!-- 2. MÀN HÌNH NHẮN TIN (MESSAGES SCREEN) -->
+        <div id="messages-screen" class="screen hidden">
+            <div class="messages-header">
+                <button class="back-btn">◀ Sửa</button>
+                <div class="contact-info">
+                    <img id="chat-avatar" src="img/avatar.png" alt="Avatar">
+                    <span id="chat-sender-name">Người Ấy</span>
+                </div>
+            </div>
+            
+            <div id="chat-body" class="chat-body">
+                <!-- Tin nhắn được load tự động bằng JS -->
+            </div>
+
+            <div class="chat-input-area">
+                <div class="chat-input-mock">iMessage</div>
+            </div>
+        </div>
+
+        <!-- 3. MÀN HÌNH GAMEPLAY PUZZLE -->
+        <div id="puzzle-screen" class="screen hidden">
+            <!-- Khay chứa mảnh ghép tự do trôi nổi bên ngoài -->
+            <div id="extra-pieces-container"></div>
+
+            <!-- Khối 3D lật mặt khi chiến thắng -->
+            <div id="card-3d-wrapper">
+                <div id="card-3d-inner">
+                    <!-- Mặt trước: Lưới xếp hình -->
+                    <div class="card-face face-front">
+                        <div id="puzzle-grid"></div>
+                    </div>
+                    <!-- Mặt sau: Bức thư tình ẩn giấu -->
+                    <div class="card-face face-back">
+                        <div class="letter-box">
+                            <h1 id="letter-title">Gửi Anh,</h1>
+                            <div id="letter-content" class="letter-content"></div>
+                            <div id="letter-footer" class="letter-footer"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Hiệu ứng pháo hoa khi thắng cuộc -->
+            <canvas id="fx-canvas"></canvas>
+        </div>
+
+    </div>
+
+    <!-- LOGIC XỬ LÝ TOÀN BỘ GAME -->
+    <script>
+        // --- CONFIGURATION ---
+        const CONFIG = {
+            lockScreen: {
+                senderName: "Người Ấy ",
+                messagePreview: "Anh có điều muốn nói...",
+                notificationDelay: 2000, 
+                wallpaper: "img/wallpaper.jpg",
+                avatar: "img/avatar.png"
+            },
+            messages: {
+                chatHistory: [
+                    { sender: "them", text: "Anh có điều muốn nói..." },
+                    { sender: "them", text: "Em có đang nhớ anh không?" },
+                    { sender: "them", text: "Em có thấy vui khi nghĩ về anh không?" },
+                ],
+                previewImage: "img/picture.jpg"
+            },
+            letter: {
+                title: "Gửi em cô gái nhỏ!",
+                content: `Cảm ơn em vì đã mở lòng với anh, cảm ơn em vì dù biết sẽ đau nhưng vẫn ở lại. <br><br>
+                          Anh muốn làm em vui vẻ và bất ngờ trong thời gian sắp tới. Mong rằng điều đó sẽ làm em thấy tuyệt 
+                          và chặng đường phía trước của chúng ta sẽ luôn ngập tràn tiếng cười.<br><br>
+                          Nhưng có 1 điều anh vẫn mong em. Tại nơi em sống nếu ai đó ngỏ lời hãy chấp nhận nó và nói cho anh, 
+                          anh sẽ vui nếu em vui và hạnh phúc.`,
+                footer: "Thích em rất nhiều."
+            }
+        };
+
+        // --- STATE MANAGEMENT ---
+        const STATE = {
+            currentScreen: 'lock', 
+            grid: [],              
+            rows: 4,
+            cols: 5,
+            isLocked: false,       
+            audioCtx: null,
+            sounds: {}, 
+            draggedElement: null,  
+            draggedPieceId: null   
+        };
+
+        // --- INITIALIZATION ---
+        document.addEventListener("DOMContentLoaded", () => {
+            initInterface();
+            setupAudioFiles();
+            bindGlobalEvents();
+            initResponsiveScale();
+            setTimeout(showNotification, CONFIG.lockScreen.notificationDelay);
+        });
+
+        function initResponsiveScale() {
+            const phoneContainer = document.getElementById('phone-container');
+            const doScale = () => {
+                let baseWidth = 390;
+                let baseHeight = 844;
+                
+                if (STATE.currentScreen === 'puzzle' && phoneContainer.classList.contains('landscape-mode')) {
+                    baseWidth = 844;
+                    baseHeight = 390;
+                }
+
+                const windowWidth = window.innerWidth;
+                const windowHeight = window.innerHeight;
+                
+                const scaleX = (windowWidth - 24) / baseWidth;
+                const scaleY = (windowHeight - 24) / baseHeight;
+                let finalScale = Math.min(scaleX, scaleY);
+                
+                if (windowWidth > baseWidth && finalScale > 1) {
+                    finalScale = 1; 
+                }
+                requestAnimationFrame(() => {
+                    phoneContainer.style.transform = `scale(${finalScale})`;
+                });
+            };
+            doScale();
+            window.addEventListener('resize', doScale);
+            window.addEventListener('orientationchange', doScale);
+            STATE.triggerScale = doScale;
+        }
+
+        function initInterface() {
+            const updateClock = () => {
+                const now = new Date();
+                const timeStr = now.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false });
+                document.getElementById('status-time').innerText = timeStr;
+                if(document.getElementById('lock-time')) {
+                    document.getElementById('lock-time').innerText = timeStr;
+                }
+            };
+            setInterval(updateClock, 1000);
+            updateClock();
+
+            document.getElementById('lock-screen').style.backgroundImage = `url('${CONFIG.lockScreen.wallpaper}')`;
+            document.getElementById('notif-avatar').src = CONFIG.lockScreen.avatar;
+            document.getElementById('chat-avatar').src = CONFIG.lockScreen.avatar;
+            document.getElementById('notif-sender').innerText = CONFIG.lockScreen.senderName;
+            document.getElementById('chat-sender-name').innerText = CONFIG.lockScreen.senderName;
+            document.getElementById('notif-body').innerText = CONFIG.lockScreen.messagePreview;
+        }
+
+        function setupAudioFiles() {
+    try {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) {
+            STATE.audioCtx = new AudioContextClass();
+        }
+    } catch (e) {
+        console.log("Web Audio Context không hỗ trợ.");
+    }
+
+    STATE.sounds.notify = new Audio('audio/notify.mp3');
+    STATE.sounds.bgMusic = new Audio('audio/123.mp3');
+    STATE.sounds.bgMusic.loop = true;
+
+    // --- THÊM 2 DÒNG NÀY ĐỂ GIẢM 50% ÂM LƯỢNG ---
+    STATE.sounds.notify.volume = 0.5;
+    STATE.sounds.bgMusic.volume = 0.5;
+
+    const unlockAudio = () => {
+        if (STATE.audioCtx && STATE.audioCtx.state === 'suspended') {
+            STATE.audioCtx.resume();
+        }
+        document.removeEventListener('click', unlockAudio);
+        document.removeEventListener('touchstart', unlockAudio);
+    };
+    document.addEventListener('click', unlockAudio);
+    document.addEventListener('touchstart', unlockAudio);
+}
+
+        function playSound(key) {
+            try {
+                const audio = STATE.sounds[key];
+                if (audio) {
+                    audio.pause();
+                    audio.currentTime = 0;
+                    if (STATE.audioCtx && STATE.audioCtx.state === 'suspended') {
+                        STATE.audioCtx.resume();
+                    }
+                    audio.play().catch(e => {
+                        console.log("Chặn âm thanh:", e);
+                    });
+                }
+            } catch (e) {
+                console.log(e);
+            }
+        }
+
+        function switchScreen(screenId) {
+            const phone = document.getElementById('phone-container');
+            document.querySelectorAll('.screen').forEach(s => {
+                s.classList.remove('active');
+                s.classList.add('hidden');
+            });
+            
+            const target = document.getElementById(`${screenId}-screen`);
+            target.classList.remove('hidden');
+            target.classList.add('active');
+            STATE.currentScreen = screenId;
+
+            if (screenId === 'puzzle') {
+                phone.classList.add('landscape-mode');
+            } else {
+                phone.classList.remove('landscape-mode');
+            }
+
+            if (STATE.triggerScale) STATE.triggerScale();
+        }
+
+        function showNotification() {
+            const notif = document.getElementById('ios-notification');
+            notif.classList.remove('hidden');
+            void notif.offsetWidth; 
+            notif.classList.add('slide-in');
+            
+            playSound('notify'); 
+        }
+
+        function loadChatMessages() {
+            const chatBody = document.getElementById('chat-body');
+            chatBody.innerHTML = '';
+            
+            CONFIG.messages.chatHistory.forEach(msg => {
+                const div = document.createElement('div');
+                div.classList.add('bubble', msg.sender);
+                div.innerText = msg.text;
+                chatBody.appendChild(div);
+            });
+
+            const previewWrap = document.createElement('div');
+            previewWrap.classList.add('chat-preview-wrap');
+            const img = document.createElement('img');
+            img.src = CONFIG.messages.previewImage;
+            previewWrap.appendChild(img);
+            chatBody.appendChild(previewWrap);
+
+            previewWrap.addEventListener('click', () => {
+                previewWrap.style.transform = "scale(1.08)";
+                setTimeout(() => {
+                    switchScreen('puzzle');
+                    initPuzzle();
+                }, 400);
+            });
+        }
+
+        function bindGlobalEvents() {
+            document.getElementById('ios-notification').addEventListener('click', () => {
+                if (STATE.audioCtx && STATE.audioCtx.state === 'suspended') STATE.audioCtx.resume();
+                
+                if (STATE.sounds.bgMusic && STATE.sounds.bgMusic.paused) {
+                    STATE.sounds.bgMusic.play().catch(e => console.log(e));
+                }
+                
+                switchScreen('messages');
+                loadChatMessages();
+            });
+
+            document.querySelector('.back-btn').addEventListener('click', () => {
+                switchScreen('lock');
+            });
+        }
+
+        // --- PUZZLE GAMEPLAY ---
+        function initPuzzle() {
+            const totalTiles = STATE.rows * STATE.cols; 
+            let pool = [];
+            
+            for(let i = 0; i < totalTiles - 2; i++) {
+                pool.push(i);
+            }
+
+            do {
+                for (let i = pool.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [pool[i], pool[j]] = [pool[j], pool[i]];
+                }
+            } while (!isSolvable(pool));
+
+            STATE.grid = [...pool, -1, -1]; 
+            
+            renderPuzzleGrid();
+            renderExtraPiecesOutside();
+        }
+
+        function isSolvable(flatArray) {
+            let inversions = 0;
+            for (let i = 0; i < flatArray.length - 1; i++) {
+                for (let j = i + 1; j < flatArray.length; j++) {
+                    if (flatArray[i] > flatArray[j]) inversions++;
+                }
+            }
+            return inversions % 2 === 0;
+        }
+
+        function renderPuzzleGrid() {
+            const gridEl = document.getElementById('puzzle-grid');
+            gridEl.innerHTML = '';
+
+            STATE.grid.forEach((pieceId, currentPos) => {
+                const cell = document.createElement('div');
+                cell.classList.add('puzzle-piece-cell');
+                cell.dataset.index = currentPos;
+
+                cell.addEventListener('dragover', (e) => e.preventDefault());
+                cell.addEventListener('drop', handleDropOnGrid);
+
+                if (pieceId !== -1) {
+                    const piece = document.createElement('div');
+                    piece.classList.add('draggable-piece');
+                    piece.draggable = true;
+                    piece.dataset.pieceId = pieceId;
+                    piece.dataset.fromPos = currentPos;
+
+                    const origRow = Math.floor(pieceId / STATE.cols);
+                    const origCol = pieceId % STATE.cols;
+                    piece.style.backgroundImage = `url('${CONFIG.messages.previewImage}')`;
+                    piece.style.backgroundPosition = `-${origCol * 80}px -${origRow * 80}px`;
+
+                    piece.addEventListener('dragstart', handleDragStart);
+                    piece.addEventListener('touchstart', handleTouchStart, {passive: false});
+                    piece.addEventListener('touchmove', handleTouchMove, {passive: false});
+                    piece.addEventListener('touchend', handleTouchEnd, {passive: false});
+
+                    cell.appendChild(piece);
+                } else {
+                    cell.classList.add('empty-spot');
+                }
+                gridEl.appendChild(cell);
+            });
+        }
+
+        function renderExtraPiecesOutside() {
+            const container = document.getElementById('extra-pieces-container');
+            container.innerHTML = '';
+
+            const extraPiecesConfig = [
+                { id: 18, left: 60, top: 155 },  
+                { id: 19, left: 704, top: 155 }  
+            ];
+
+            extraPiecesConfig.forEach(config => {
+                if (STATE.grid.includes(config.id)) return;
+
+                const piece = document.createElement('div');
+                piece.classList.add('draggable-piece', 'floating-outside');
+                piece.draggable = true;
+                piece.dataset.pieceId = config.id;
+                piece.dataset.fromPos = "outside";
+
+                piece.style.left = `${config.left}px`;
+                piece.style.top = `${config.top}px`;
+
+                const origRow = Math.floor(config.id / STATE.cols);
+                const origCol = config.id % STATE.cols;
+                piece.style.backgroundImage = `url('${CONFIG.messages.previewImage}')`;
+                piece.style.backgroundPosition = `-${origCol * 80}px -${origRow * 80}px`;
+
+                piece.addEventListener('dragstart', handleDragStart);
+                piece.addEventListener('touchstart', handleTouchStart, {passive: false});
+                piece.addEventListener('touchmove', handleTouchMove, {passive: false});
+                piece.addEventListener('touchend', handleTouchEnd, {passive: false});
+
+                container.appendChild(piece);
+            });
+        }
+
+        function handleDragStart(e) {
+            if (STATE.isLocked) { e.preventDefault(); return; }
+            STATE.draggedElement = e.target;
+            STATE.draggedPieceId = parseInt(e.target.dataset.pieceId);
+            e.dataTransfer.setData('text/plain', e.target.dataset.pieceId);
+        }
+
+        function handleDropOnGrid(e) {
+            e.preventDefault();
+            if (STATE.isLocked) return;
+
+            const targetCell = e.currentTarget;
+            const targetPos = parseInt(targetCell.dataset.index);
+            executeSwapLogic(targetPos);
+        }
+
+        function executeSwapLogic(targetPos) {
+            if (STATE.draggedElement == null) return;
+
+            const fromPos = STATE.draggedElement.dataset.fromPos;
+            const pId = STATE.draggedPieceId;
+
+            if (fromPos === "outside") {
+                if (STATE.grid[targetPos] === -1) {
+                    STATE.grid[targetPos] = pId;
+                    renderPuzzleGrid();
+                    renderExtraPiecesOutside();
+                    checkWinningCondition();
+                }
+            } else {
+                const internalFromIndex = parseInt(fromPos);
+                if (internalFromIndex !== targetPos) {
+                    const temp = STATE.grid[targetPos];
+                    STATE.grid[targetPos] = pId;
+                    STATE.grid[internalFromIndex] = temp;
+                    renderPuzzleGrid();
+                    checkWinningCondition();
+                }
+            }
+            resetDragState();
+        }
+
+        function resetDragState() {
+            STATE.draggedElement = null;
+            STATE.draggedPieceId = null;
+        }
+
+        let touchStartOffsetX = 0;
+        let touchStartOffsetY = 0;
+        let origLeft = 0;
+        let origTop = 0;
+
+        function handleTouchStart(e) {
+            if (STATE.isLocked) return;
+            const touch = e.touches[0];
+            STATE.draggedElement = e.currentTarget;
+            STATE.draggedPieceId = parseInt(STATE.draggedElement.dataset.pieceId);
+            
+            const rect = STATE.draggedElement.getBoundingClientRect();
+            touchStartOffsetX = touch.clientX - rect.left;
+            touchStartOffsetY = touch.clientY - rect.top;
+
+            origLeft = STATE.draggedElement.style.left;
+            origTop = STATE.draggedElement.style.top;
+            STATE.draggedElement.style.zIndex = "9999";
+        }
+
+        function handleTouchMove(e) {
+            if (!STATE.draggedElement || STATE.isLocked) return;
+            e.preventDefault();
+            const touch = e.touches[0];
+            const phoneContainer = document.getElementById('phone-container'); 
+            const containerRect = phoneContainer.getBoundingClientRect();
+            
+            const scale = containerRect.width / (phoneContainer.classList.contains('landscape-mode') ? 844 : 390);
+            const x = (touch.clientX - containerRect.left - touchStartOffsetX) / scale;
+            const y = (touch.clientY - containerRect.top - touchStartOffsetY) / scale;
+
+            if (STATE.draggedElement.classList.contains('floating-outside')) {
+                STATE.draggedElement.style.left = `${x}px`;
+                STATE.draggedElement.style.top = `${y}px`;
+            } else {
+                STATE.draggedElement.style.transform = `translate(${x - STATE.draggedElement.parentElement.offsetLeft}px, ${y - STATE.draggedElement.parentElement.offsetTop}px)`;
+            }
+        }
+
+        function handleTouchEnd(e) {
+            if (!STATE.draggedElement) return;
+            
+            const touch = e.changedTouches[0];
+            STATE.draggedElement.style.zIndex = "";
+            
+            const dropTarget = document.elementFromPoint(touch.clientX, touch.clientY);
+            const cell = dropTarget ? dropTarget.closest('.puzzle-piece-cell') : null;
+
+            if (cell) {
+                const targetPos = parseInt(cell.dataset.index);
+                STATE.draggedElement.style.transform = "";
+                executeSwapLogic(targetPos);
+            } else {
+                STATE.draggedElement.style.transform = "";
+                if (STATE.draggedElement.classList.contains('floating-outside')) {
+                    STATE.draggedElement.style.left = origLeft;
+                    STATE.draggedElement.style.top = origTop;
+                }
+                resetDragState();
+            }
+        }
+
+        function checkWinningCondition() {
+            for (let i = 0; i < STATE.grid.length; i++) {
+                if (STATE.grid[i] !== i) return; 
+            }
+            STATE.isLocked = true;
+            runVictorySequence();
+        }
+
+        function runVictorySequence() {
+            const phone = document.getElementById('phone-container');
+            const innerCard = document.getElementById('card-3d-inner');
+            const extraContainer = document.getElementById('extra-pieces-container');
+            
+            if (extraContainer) extraContainer.innerHTML = '';
+
+            setTimeout(() => {
+                phone.classList.remove('landscape-mode');
+                if (STATE.triggerScale) STATE.triggerScale();
+
+                setTimeout(() => {
+                    document.getElementById('letter-title').innerText = CONFIG.letter.title;
+                    document.getElementById('letter-content').innerHTML = CONFIG.letter.content;
+                    document.getElementById('letter-footer').innerText = CONFIG.letter.footer;
+                    
+                    innerCard.classList.add('flipped');
+                    
+                    setTimeout(() => {
+                        innerCard.classList.add('rotated');
+                        startConfettiFX(); 
+                    }, 1000);
+                }, 500);
+
+            }, 1000); 
+        }
+
+        function startConfettiFX() {
+            const canvas = document.getElementById('fx-canvas');
+            const realCtx = canvas.getContext('2d');
+            
+            canvas.width = document.getElementById('phone-container').clientWidth;
+            canvas.height = document.getElementById('phone-container').clientHeight;
+
+            const particles = [];
+            const colors = ['#ff69b4', '#ff1493', '#ffc0cb', '#ffd700', '#00e5ff'];
+
+            for(let i=0; i<120; i++) {
+                particles.push({
+                    x: Math.random() * canvas.width,
+                    y: Math.random() * canvas.height - canvas.height,
+                    r: Math.random() * 6 + 4,
+                    d: Math.random() * canvas.height,
+                    color: colors[Math.floor(Math.random() * colors.length)],
+                    tilt: Math.random() * 10 - 5,
+                    type: Math.random() > 0.4 ? 'confetti' : 'heart'
+                });
+            }
+
+            function draw() {
+                realCtx.clearRect(0, 0, canvas.width, canvas.height);
+                
+                particles.forEach((p) => {
+                    realCtx.fillStyle = p.color;
+                    if(p.type === 'confetti') {
+                        realCtx.beginPath();
+                        realCtx.lineWidth = p.r;
+                        realCtx.moveTo(p.x + p.tilt + p.r/2, p.y);
+                        realCtx.lineTo(p.x + p.tilt, p.y + p.tilt + p.r/2);
+                        realCtx.stroke();
+                    } else {
+                        realCtx.beginPath();
+                        realCtx.moveTo(p.x, p.y + p.r / 4);
+                        realCtx.quadraticCurveTo(p.x, p.y, p.x + p.r / 2, p.y);
+                        realCtx.quadraticCurveTo(p.x + p.r, p.y, p.x + p.r, p.y + p.r / 4);
+                        realCtx.quadraticCurveTo(p.x + p.r, p.y + p.r / 2, p.x + p.r / 2, p.y + p.r);
+                        realCtx.quadraticCurveTo(p.x, p.y + p.r / 2, p.x, p.y + p.r / 4);
+                        realCtx.closePath();
+                        realCtx.fill();
+                    }
+
+                    p.y += Math.cos(p.d) + 1 + p.r / 2;
+                    p.x += Math.sin(p.d) * 0.5;
+                    
+                    if (p.y > canvas.height) {
+                        p.x = Math.random() * canvas.width;
+                        p.y = -20;
+                    }
+                });
+
+                requestAnimationFrame(draw);
+            }
+            
+            draw();
+            if(navigator.vibrate) navigator.vibrate([150, 50, 150]); 
+        }
+    </script>
+</body>
+</html>
